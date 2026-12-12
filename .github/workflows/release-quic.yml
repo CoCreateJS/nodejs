@@ -27,18 +27,19 @@ jobs:
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
-    if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
       - uses: actions/checkout@v4
+        if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
         with:
           ref: ${{ inputs.source_sha }}
           path: nodejs-source
           fetch-depth: 0
       - name: Verify source is on nodejs and obtain source history
+        if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
@@ -47,8 +48,10 @@ jobs:
           git -C nodejs-source merge-base --is-ancestor "$SOURCE_SHA" FETCH_HEAD
           test "$(git -C nodejs-source rev-parse HEAD)" = "$SOURCE_SHA"
       - name: Build and verify
+        if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
         run: scripts/build-quic-node.sh nodejs-source dist
       - uses: actions/upload-artifact@v4
+        if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
         with:
           name: quic-linux-${{ matrix.arch }}
           path: dist/*
