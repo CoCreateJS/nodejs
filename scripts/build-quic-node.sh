@@ -51,6 +51,24 @@ if [[ "$ACTUAL_ARCH" != "$ARCH" ]]; then
   exit 1
 fi
 
+BINARY_SHA256="$(sha256sum "$NODE" | cut -d ' ' -f 1)"
+cat > "$STAGE/runtime-manifest.json" <<EOF
+{
+  "schemaVersion": 1,
+  "nodeVersion": "$VERSION",
+  "platform": "linux",
+  "architecture": "$ARCH",
+  "upstreamSourceCommit": "$SOURCE_SHA",
+  "configureFlags": ["--experimental-quic"],
+  "nativeQuic": true,
+  "requiredFlags": ["--experimental-quic"],
+  "executable": {
+    "file": "bin/node",
+    "sha256": "$BINARY_SHA256"
+  }
+}
+EOF
+
 ASSET="node-${VERSION}-linux-${ARCH}.tar.gz"
 tar -C "$STAGE" -czf "$OUTPUT_DIR/$ASSET" .
 (

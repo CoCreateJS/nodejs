@@ -44,7 +44,7 @@ The build workflow in `.github/workflows/release-quic.yml` builds x64 and ARM64 
 
 ## Download and run a release
 
-The Releases page contains one gzip tar archive and one SHA-256 sidecar per Linux architecture. Asset names follow `node-v<version>-linux-<architecture>.tar.gz` and `node-v<version>-linux-<architecture>.tar.gz.sha256`.
+The Releases page contains one gzip tar archive and one SHA-256 sidecar per Linux architecture. Each installation includes `runtime-manifest.json` with the Node version, architecture, upstream source commit, QUIC build flag and executable checksum. Asset names follow `node-v<version>-linux-<architecture>.tar.gz` and `node-v<version>-linux-<architecture>.tar.gz.sha256`.
 
 For example, after choosing the matching release tag and architecture:
 

@@ -70,18 +70,28 @@ jobs:
           set -euo pipefail
           mapfile -t INFO_FILES < <(find dist -maxdepth 1 -type f -name '*.build-info' | sort)
           test "${#INFO_FILES[@]}" -eq 2
-          grep -qx "upstream_source_commit=$SOURCE_SHA" "${INFO_FILES[0]}"
-          grep -qx "upstream_source_commit=$SOURCE_SHA" "${INFO_FILES[1]}"
+          for info in "${INFO_FILES[@]}"; do
+            grep -qx "upstream_source_commit=$SOURCE_SHA" "$info"
+            grep -qx 'experimental_quic=true' "$info"
+            grep -qx 'configure_flags=--experimental-quic' "$info"
+          done
           VERSION="$(sed -n 's/^node_version=//p' "${INFO_FILES[0]}")"
           test "$(sed -n 's/^node_version=//p' "${INFO_FILES[1]}")" = "$VERSION"
-          test "$(sed -n 's/^experimental_quic=//p' "${INFO_FILES[0]}")" = true
-          test "$(sed -n 's/^experimental_quic=//p' "${INFO_FILES[1]}")" = true
-          grep -q 'architecture=x64$' "${INFO_FILES[0]}" "${INFO_FILES[1]}"
-          grep -q 'architecture=arm64$' "${INFO_FILES[0]}" "${INFO_FILES[1]}"
-          for checksum in dist/*.tar.gz.sha256; do (cd dist && sha256sum --check "$(basename "$checksum")"); done
+          for arch in x64 arm64; do
+            grep -qx "architecture=$arch" "${INFO_FILES[@]}"
+            test -s "dist/node-${VERSION}-linux-${arch}.tar.gz"
+            test -s "dist/node-${VERSION}-linux-${arch}.tar.gz.sha256"
+          done
           test "$(find dist -maxdepth 1 -type f -name '*.tar.gz' | wc -l)" -eq 2
+          test "$(find dist -maxdepth 1 -type f -name '*.tar.gz.sha256' | wc -l)" -eq 2
+          for checksum in dist/*.tar.gz.sha256; do (cd dist && sha256sum --check "$(basename "$checksum")"); done
           TAG="${VERSION}-quic"
+          cat > dist/release-notes.md <<EOF
+          Linux x64 and ARM64 standalone Node.js ${VERSION} builds with native experimental QUIC.
+
+          Upstream source commit: ${SOURCE_SHA}. Both builds use --experimental-quic and passed native QUIC capability checks.
+          EOF
           gh release create "$TAG" --repo "$GH_REPO" --target "$SOURCE_SHA" \
             --title "Node.js ${VERSION} with experimental QUIC" \
-            --notes "Linux x64 and ARM64 standalone Node.js ${VERSION} builds with native experimental QUIC.\n\nUpstream source commit: ${SOURCE_SHA}. Both builds use --experimental-quic and passed native QUIC capability checks." \
+            --notes-file dist/release-notes.md \
             dist/*.tar.gz dist/*.tar.gz.sha256
