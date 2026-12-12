@@ -1,0 +1,87 @@
+name: Build and release QUIC-enabled Node.js
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full upstream commit SHA on the nodejs branch
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: nodejs-source
+          fetch-depth: 0
+      - name: Verify source is on nodejs and obtain source history
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git -C nodejs-source fetch origin nodejs
+          git -C nodejs-source merge-base --is-ancestor "$SOURCE_SHA" FETCH_HEAD
+          test "$(git -C nodejs-source rev-parse HEAD)" = "$SOURCE_SHA"
+      - name: Build and verify
+        run: scripts/build-quic-node.sh nodejs-source dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quic-linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: quic-linux-*
+          path: dist
+          merge-multiple: true
+      - name: Verify assets and publish at the upstream commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mapfile -t INFO_FILES < <(find dist -maxdepth 1 -type f -name '*.build-info' | sort)
+          test "${#INFO_FILES[@]}" -eq 2
+          grep -qx "upstream_source_commit=$SOURCE_SHA" "${INFO_FILES[0]}"
+          grep -qx "upstream_source_commit=$SOURCE_SHA" "${INFO_FILES[1]}"
+          VERSION="$(sed -n 's/^node_version=//p' "${INFO_FILES[0]}")"
+          test "$(sed -n 's/^node_version=//p' "${INFO_FILES[1]}")" = "$VERSION"
+          test "$(sed -n 's/^experimental_quic=//p' "${INFO_FILES[0]}")" = true
+          test "$(sed -n 's/^experimental_quic=//p' "${INFO_FILES[1]}")" = true
+          grep -q 'architecture=x64$' "${INFO_FILES[0]}" "${INFO_FILES[1]}"
+          grep -q 'architecture=arm64$' "${INFO_FILES[0]}" "${INFO_FILES[1]}"
+          for checksum in dist/*.tar.gz.sha256; do (cd dist && sha256sum --check "$(basename "$checksum")"); done
+          test "$(find dist -maxdepth 1 -type f -name '*.tar.gz' | wc -l)" -eq 2
+          TAG="${VERSION}-quic"
+          gh release create "$TAG" --repo "$GH_REPO" --target "$SOURCE_SHA" \
+            --title "Node.js ${VERSION} with experimental QUIC" \
+            --notes "Linux x64 and ARM64 standalone Node.js ${VERSION} builds with native experimental QUIC.\n\nUpstream source commit: ${SOURCE_SHA}. Both builds use --experimental-quic and passed native QUIC capability checks." \
+            dist/*.tar.gz dist/*.tar.gz.sha256

@@ -1,0 +1,6 @@
+# Local Node.js source checkouts and generated release assets
+/nodejs-source/
+/\.experiments/
+/dist/
+*.tar.gz
+*.sha256
