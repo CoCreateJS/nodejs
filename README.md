@@ -40,7 +40,7 @@ make -j"$(nproc)"
 out/Release/node --experimental-quic -p 'process.features.quic'
 ```
 
-The build workflow in `.github/workflows/release-quic.yml` verifies a requested source SHA against its official upstream release tag, builds x64 and ARM64 separately (or reuses a verified existing x64 archive), and creates a release only after both architectures succeed. Generated binaries and archives belong in ignored `dist/`, never in either branch.
+The build workflow in `.github/workflows/release-quic.yml` verifies a requested source SHA against its official upstream release tag, reuses a verified existing x64 archive when supplied, and creates a release only after every selected architecture passes verification. ARM64 is optional and can be enabled with `include_arm64` when a suitable runner is available. Generated binaries and archives belong in ignored `dist/`, never in either branch.
 
 ## Download and run a release
 

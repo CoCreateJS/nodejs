@@ -16,6 +16,11 @@ on:
         required: false
         default: ''
         type: string
+      include_arm64:
+        description: Build and include ARM64 from source when the larger runner is available
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -37,13 +42,13 @@ jobs:
         with:
           ref: main
       - uses: actions/checkout@v4
-        if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
+        if: ${{ (matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '') && (matrix.arch != 'arm64' || inputs.include_arm64) }}
         with:
           ref: ${{ inputs.source_sha }}
           path: nodejs-source
           fetch-depth: 1
       - name: Verify source against the official upstream release tag
-        if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
+        if: ${{ (matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '') && (matrix.arch != 'arm64' || inputs.include_arm64) }}
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           SOURCE_TAG: ${{ inputs.source_tag }}
@@ -55,10 +60,10 @@ jobs:
           test "$(git -C nodejs-source rev-parse "${SOURCE_TAG}^{commit}")" = "$SOURCE_SHA"
           test "$(git -C nodejs-source rev-parse HEAD)" = "$SOURCE_SHA"
       - name: Build and verify
-        if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
+        if: ${{ (matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '') && (matrix.arch != 'arm64' || inputs.include_arm64) }}
         run: scripts/build-quic-node.sh nodejs-source dist
       - uses: actions/upload-artifact@v4
-        if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
+        if: ${{ (matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '') && (matrix.arch != 'arm64' || inputs.include_arm64) }}
         with:
           name: quic-linux-${{ matrix.arch }}
           path: dist/*
@@ -111,30 +116,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           GH_REPO: ${{ github.repository }}
+          INCLUDE_ARM64: ${{ inputs.include_arm64 }}
         run: |
           set -euo pipefail
           mapfile -t INFO_FILES < <(find dist -maxdepth 1 -type f -name '*.build-info' | sort)
-          test "${#INFO_FILES[@]}" -eq 2
+          ARCHES=(x64)
+          if [[ "$INCLUDE_ARM64" == "true" ]]; then ARCHES+=(arm64); fi
+          test "${#INFO_FILES[@]}" -eq "${#ARCHES[@]}"
           for info in "${INFO_FILES[@]}"; do
             grep -qx "upstream_source_commit=$SOURCE_SHA" "$info"
             grep -qx 'experimental_quic=true' "$info"
             grep -qx 'configure_flags=--experimental-quic' "$info"
           done
           VERSION="$(sed -n 's/^node_version=//p' "${INFO_FILES[0]}")"
-          test "$(sed -n 's/^node_version=//p' "${INFO_FILES[1]}")" = "$VERSION"
-          for arch in x64 arm64; do
+          for info in "${INFO_FILES[@]}"; do
+            test "$(sed -n 's/^node_version=//p' "$info")" = "$VERSION"
+          done
+          for arch in "${ARCHES[@]}"; do
             grep -qx "architecture=$arch" "${INFO_FILES[@]}"
             test -s "dist/node-${VERSION}-linux-${arch}.tar.gz"
             test -s "dist/node-${VERSION}-linux-${arch}.tar.gz.sha256"
           done
-          test "$(find dist -maxdepth 1 -type f -name '*.tar.gz' | wc -l)" -eq 2
-          test "$(find dist -maxdepth 1 -type f -name '*.tar.gz.sha256' | wc -l)" -eq 2
+          test "$(find dist -maxdepth 1 -type f -name '*.tar.gz' | wc -l)" -eq "${#ARCHES[@]}"
+          test "$(find dist -maxdepth 1 -type f -name '*.tar.gz.sha256' | wc -l)" -eq "${#ARCHES[@]}"
           for checksum in dist/*.tar.gz.sha256; do (cd dist && sha256sum --check "$(basename "$checksum")"); done
           TAG="${VERSION}-quic"
+          ARCH_DESCRIPTION='Linux x64'
+          if [[ "$INCLUDE_ARM64" == "true" ]]; then ARCH_DESCRIPTION='Linux x64 and ARM64'; fi
           cat > dist/release-notes.md <<EOF
-          Linux x64 and ARM64 standalone Node.js ${VERSION} builds with native experimental QUIC.
+          ${ARCH_DESCRIPTION} standalone Node.js ${VERSION} builds with native experimental QUIC.
 
-          Upstream source commit: ${SOURCE_SHA}. Both builds use --experimental-quic and passed native QUIC capability checks.
+          Upstream source commit: ${SOURCE_SHA}. Each asset passed its architecture and native QUIC capability checks. The x64 build reuses the verified CoCreate Server distribution binary.
           EOF
           gh release create "$TAG" --repo "$GH_REPO" --target "$SOURCE_SHA" \
             --title "Node.js ${VERSION} with experimental QUIC" \
