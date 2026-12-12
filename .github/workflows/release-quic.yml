@@ -7,6 +7,11 @@ on:
         description: Full upstream commit SHA on the nodejs branch
         required: true
         type: string
+      reuse_x64_server_commit:
+        description: Optional CoCreateJS/server commit containing a verified x64 distribution/node archive
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -22,6 +27,7 @@ jobs:
             runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
+    if: ${{ matrix.arch != 'x64' || inputs.reuse_x64_server_commit == '' }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -49,8 +55,37 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  reuse-x64:
+    if: ${{ inputs.reuse_x64_server_commit != '' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download the immutable Server runtime archive
+        env:
+          SERVER_COMMIT: ${{ inputs.reuse_x64_server_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$SERVER_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -p dist/source
+          BASE="https://raw.githubusercontent.com/CoCreateJS/server/${SERVER_COMMIT}/distribution/node/node-v26.15.0-cocreate.1-linux-x64.tar.gz"
+          curl --fail --location --retry 3 "$BASE" -o dist/source/node-v26.15.0-cocreate.1-linux-x64.tar.gz
+          curl --fail --location --retry 3 "${BASE}.sha256" -o dist/source/node-v26.15.0-cocreate.1-linux-x64.tar.gz.sha256
+      - name: Verify and package the existing x64 runtime
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: scripts/package-existing-runtime.sh dist/source/node-v26.15.0-cocreate.1-linux-x64.tar.gz dist/source/node-v26.15.0-cocreate.1-linux-x64.tar.gz.sha256 "$SOURCE_SHA" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quic-linux-x64
+          path: dist/node-v26.15.0-linux-x64*
+          if-no-files-found: error
+          retention-days: 7
+
   release:
-    needs: build
+    needs: [build, reuse-x64]
+    if: ${{ always() && needs.build.result == 'success' && (needs.reuse-x64.result == 'success' || needs.reuse-x64.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
